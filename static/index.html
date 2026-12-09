@@ -1,1 +1,211 @@
 
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crypto RSI Scanner Pro</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1220;color:#edf3fb;font-family:Tahoma,Arial}
+.wrap{max-width:1100px;margin:auto;padding:16px}
+.panel{background:#121d30;border:1px solid #26364e;border-radius:15px;padding:16px;margin:15px 0}
+.stats,.controls{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.stat{background:#192941;padding:15px;border-radius:10px}
+.num{font-size:27px;font-weight:bold;margin-top:8px}
+.green{color:#20c997}.red{color:#ff647c}
+label{display:block;color:#9aabc2;font-size:12px;margin-bottom:6px}
+input,select{width:100%;padding:11px;background:#0b1627;color:white;border:1px solid #30415a;border-radius:8px}
+button{background:#3478f6;color:white;border:0;border-radius:8px;padding:12px;font-weight:bold}
+.checks,.tabs{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px}
+.checks label{color:white}.checks input{width:auto}
+.tab{background:#26364e}.active{background:#3478f6}
+.tablewrap{overflow:auto}
+table{width:100%;min-width:600px;border-collapse:collapse}
+td,th{text-align:right;padding:12px;border-bottom:1px solid #26364e;font-size:13px}
+th{color:#9aabc2}
+.status{color:#9aabc2;font-size:12px;margin-top:12px}
+.bar{height:6px;background:#3478f6;width:0}
+.tag{padding:5px 8px;border-radius:20px}
+.buy{background:#123e36;color:#66e6bd}
+.sell{background:#4a202d;color:#ff8fa0}
+.empty{text-align:center;color:#9aabc2;padding:25px}
+a{color:#8eb9ff}
+@media(max-width:700px){
+.controls{grid-template-columns:repeat(2,1fr)}
+.stats{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+<h2>Crypto RSI Scanner <span style="color:#79aaff">PRO</span></h2>
+<p style="color:#9aabc2">اسکن قراردادهای دائمی USDT در Binance، Bybit و OKX</p>
+
+<section class="panel">
+<div class="stats">
+<div class="stat">اشباع فروش<div id="osCount" class="num green">۰</div></div>
+<div class="stat">اشباع خرید<div id="obCount" class="num red">۰</div></div>
+<div class="stat">کل قراردادها<div id="markets" class="num">۰</div></div>
+</div>
+</section>
+
+<section class="panel">
+<h3>تنظیمات اسکن</h3>
+<div class="controls">
+<div>
+<label>تایم‌فریم</label>
+<select id="tf">
+<option>1m</option><option>3m</option>
+<option selected>5m</option><option>15m</option>
+<option>30m</option><option>1h</option>
+<option>2h</option><option>4h</option>
+<option>6h</option><option>12h</option>
+<option>1d</option><option>1w</option>
+</select>
+</div>
+<div><label>دوره RSI</label><input id="period" type="number" value="14"></div>
+<div><label>اشباع خرید</label><input id="ob" type="number" value="70"></div>
+<div><label>اشباع فروش</label><input id="os" type="number" value="30"></div>
+<div><label>بروزرسانی (دقیقه)</label><input id="refresh" type="number" value="15"></div>
+<div><button onclick="save()">ذخیره تنظیمات</button></div>
+</div>
+
+<div class="checks">
+<label><input id="binance" type="checkbox" checked> Binance</label>
+<label><input id="bybit" type="checkbox" checked> Bybit</label>
+<label><input id="okx" type="checkbox" checked> OKX</label>
+<button onclick="scan()">اسکن مجدد</button>
+</div>
+
+<div class="status" id="status">در حال اتصال...</div>
+<div style="background:#26364e;margin-top:8px">
+<div class="bar" id="bar"></div>
+</div>
+<div id="errors" class="status"></div>
+</section>
+
+<section class="panel">
+<div class="tabs">
+<button class="tab active" id="allTab" onclick="choose('all')">همه نتایج</button>
+<button class="tab" id="osTab" onclick="choose('oversold')">اشباع فروش</button>
+<button class="tab" id="obTab" onclick="choose('overbought')">اشباع خرید</button>
+</div>
+
+<div class="tablewrap">
+<table>
+<thead>
+<tr>
+<th>ارز</th><th>صرافی</th><th>RSI</th>
+<th>قیمت</th><th>تغییر ۲۴ساعت</th>
+<th>وضعیت</th><th>نمودار</th>
+</tr>
+</thead>
+<tbody id="rows">
+<tr><td colspan="7" class="empty">در انتظار داده...</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<p style="color:#9aabc2;font-size:12px;text-align:center">
+RSI اشباع به‌تنهایی سیگنال قطعی نیست. این ابزار معامله انجام نمی‌دهد.
+</p>
+</main>
+
+<script>
+let tab='all',data=[];
+const E=id=>document.getElementById(id);
+
+function choose(t){
+tab=t;
+['all','os','ob'].forEach(x=>E(x+'Tab').classList.remove('active'));
+E(t==='all'?'allTab':t==='oversold'?'osTab':'obTab').classList.add('active');
+render();
+}
+
+function fmt(v){
+let n=Number(v);
+return Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:8}):'—';
+}
+
+function render(){
+E('osCount').textContent=data.filter(x=>x.status==='oversold').length;
+E('obCount').textContent=data.filter(x=>x.status==='overbought').length;
+
+let a=data.filter(x=>tab==='all'||x.status===tab);
+
+E('rows').innerHTML=a.length?a.map(x=>{
+let low=x.status==='oversold';
+let s=x.exchange==='OKX'?x.symbol.replaceAll('-',''):x.symbol;
+let u='https://www.tradingview.com/chart/?symbol='+x.exchange+':'+s;
+
+return '<tr><td>'+x.display+'</td><td>'+x.exchange+
+'</td><td class="'+(low?'green':'red')+'">'+x.rsi+
+'</td><td>'+fmt(x.price)+'</td><td>'+fmt(x.change)+
+'%</td><td><span class="tag '+(low?'buy':'sell')+'">'+
+(low?'اشباع فروش':'اشباع خرید')+
+'</span></td><td><a target="_blank" href="'+u+'">نمودار ↗</a></td></tr>';
+}).join(''):'<tr><td colspan="7" class="empty">در این لحظه نتیجه‌ای وجود ندارد.</td></tr>';
+}
+
+async function save(){
+let exchanges=[];
+if(E('binance').checked)exchanges.push('Binance');
+if(E('bybit').checked)exchanges.push('Bybit');
+if(E('okx').checked)exchanges.push('OKX');
+
+try{
+let r=await fetch('/api/config',{
+method:'POST',
+headers:{'Content-Type':'application/json'},
+body:JSON.stringify({
+timeframe:E('tf').value,
+period:+E('period').value,
+overbought:+E('ob').value,
+oversold:+E('os').value,
+refresh_minutes:+E('refresh').value,
+exchanges
+})
+}).then(x=>x.json());
+
+alert(r.ok?'تنظیمات ذخیره شد':r.error);
+}catch(e){
+alert('ارتباط با سرور برقرار نشد');
+}
+}
+
+async function scan(){
+try{
+let r=await fetch('/api/scan',{method:'POST'}).then(x=>x.json());
+if(!r.ok)alert(r.error);
+}catch(e){
+alert('ارتباط با سرور برقرار نشد');
+}
+}
+
+async function poll(){
+try{
+let [s,r]=await Promise.all([
+fetch('/api/status').then(x=>x.json()),
+fetch('/api/results').then(x=>x.json())
+]);
+
+data=r.results||[];
+E('markets').textContent=s.markets||0;
+E('status').textContent=s.message;
+E('bar').style.width=s.total?
+Math.round(s.progress/s.total*100)+'%':'0%';
+E('errors').textContent=(r.errors||[]).join(' | ');
+render();
+
+}catch(e){
+E('status').textContent='ارتباط با سرور برقرار نشد';
+}
+}
+
+poll();
+setInterval(poll,5000);
+</script>
+</body>
+</html>
